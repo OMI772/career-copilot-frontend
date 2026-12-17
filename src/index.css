@@ -1,0 +1,122 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@xyflow/react/dist/style.css";
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --radius: 0.625rem;
+  --background: oklch(0.99 0.002 286);
+  --foreground: oklch(0.18 0.006 286);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.18 0.006 286);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.18 0.006 286);
+  --primary: oklch(0.49 0.2 285);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.96 0.004 286);
+  --secondary-foreground: oklch(0.21 0.006 286);
+  --muted: oklch(0.96 0.004 286);
+  --muted-foreground: oklch(0.5 0.016 286);
+  --accent: oklch(0.95 0.01 286);
+  --accent-foreground: oklch(0.21 0.006 286);
+  --destructive: oklch(0.58 0.22 27);
+  --warning: oklch(0.77 0.16 70);
+  --warning-foreground: oklch(0.3 0.08 60);
+  --success: oklch(0.6 0.15 155);
+  --border: oklch(0.91 0.004 286);
+  --input: oklch(0.91 0.004 286);
+  --ring: oklch(0.49 0.2 285);
+}
+
+.dark {
+  --background: oklch(0.16 0.006 286);
+  --foreground: oklch(0.97 0 0);
+  --card: oklch(0.2 0.006 286);
+  --card-foreground: oklch(0.97 0 0);
+  --popover: oklch(0.2 0.006 286);
+  --popover-foreground: oklch(0.97 0 0);
+  --primary: oklch(0.68 0.17 285);
+  --primary-foreground: oklch(0.15 0.01 286);
+  --secondary: oklch(0.26 0.006 286);
+  --secondary-foreground: oklch(0.97 0 0);
+  --muted: oklch(0.26 0.006 286);
+  --muted-foreground: oklch(0.71 0.012 286);
+  --accent: oklch(0.28 0.01 286);
+  --accent-foreground: oklch(0.97 0 0);
+  --destructive: oklch(0.66 0.2 22);
+  --warning: oklch(0.8 0.15 75);
+  --warning-foreground: oklch(0.9 0.08 85);
+  --success: oklch(0.7 0.15 155);
+  --border: oklch(1 0 0 / 11%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.68 0.17 285);
+}
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-success: var(--success);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html, body, #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+}
+
+/* Markdown inside agent messages */
+.prose-chat { line-height: 1.6; overflow-wrap: anywhere; }
+.prose-chat > * + * { margin-top: 0.6em; }
+.prose-chat h1, .prose-chat h2, .prose-chat h3 { font-weight: 600; margin-top: 0.9em; }
+.prose-chat h1 { font-size: 1.15rem; }
+.prose-chat h2 { font-size: 1.05rem; }
+.prose-chat h3 { font-size: 1rem; }
+.prose-chat ul { list-style: disc; padding-left: 1.25rem; }
+.prose-chat ol { list-style: decimal; padding-left: 1.25rem; }
+.prose-chat li + li { margin-top: 0.2em; }
+.prose-chat code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85em; background: var(--muted); padding: 0.1em 0.35em; border-radius: 0.3em; }
+.prose-chat pre { background: var(--muted); padding: 0.75rem; border-radius: 0.5rem; overflow-x: auto; }
+.prose-chat pre code { background: transparent; padding: 0; }
+.prose-chat a { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; }
+.prose-chat strong { font-weight: 600; }
+.prose-chat table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+.prose-chat th, .prose-chat td { border: 1px solid var(--border); padding: 0.3rem 0.5rem; text-align: left; }
+.prose-chat blockquote { border-left: 3px solid var(--border); padding-left: 0.75rem; color: var(--muted-foreground); }
+
+/* React Flow theming */
+.react-flow { --xy-background-color: transparent; }
+.dark .react-flow { --xy-edge-stroke-default: oklch(0.6 0.01 286); --xy-controls-button-background-color-default: var(--card); --xy-controls-button-color-default: var(--foreground); --xy-controls-button-border-color-default: var(--border); --xy-controls-button-background-color-hover-default: var(--accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
