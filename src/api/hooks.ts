@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useApi } from './ApiProvider'
-import type { ApprovalDecisionRequest, CreateSessionRequest, UploadKind } from './types'
+import type { ApprovalDecisionRequest, CreateSessionRequest, UpdateApplicationRequest, UploadKind } from './types'
 
 export const queryKeys = {
   sessions: ['sessions'] as const,
@@ -52,6 +52,20 @@ export function useDecideApproval() {
       qc.invalidateQueries({ queryKey: queryKeys.applications })
       qc.invalidateQueries({ queryKey: queryKeys.sessions })
     },
+  })
+}
+
+export function useRetryApproval() {
+  const api = useApi()
+  return useMutation({ mutationFn: (approvalId: string) => api.retryApproval(approvalId) })
+}
+
+export function useUpdateApplication() {
+  const api = useApi()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, req }: { id: string; req: UpdateApplicationRequest }) => api.updateApplication(id, req),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.applications }),
   })
 }
 

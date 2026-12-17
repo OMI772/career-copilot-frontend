@@ -12,6 +12,7 @@ import {
   type SessionDetail,
   type StreamEvent,
   type StreamOptions,
+  type UpdateApplicationRequest,
   type UploadKind,
   type UploadedFile,
 } from './types'
@@ -88,6 +89,9 @@ export function createHttpClient({ baseUrl, getToken }: HttpClientOptions): ApiC
         body: JSON.stringify(req),
       }),
 
+    retryApproval: (approvalId: string) =>
+      request<ApprovalDecisionResponse>(`/approvals/${encodeURIComponent(approvalId)}/retry`, { method: 'POST' }),
+
     uploadFile(file: File, kind: UploadKind, sessionId?: string) {
       const form = new FormData()
       form.append('file', file)
@@ -97,6 +101,9 @@ export function createHttpClient({ baseUrl, getToken }: HttpClientOptions): ApiC
     },
 
     listApplications: () => request<Application[]>('/applications'),
+
+    updateApplication: (id: string, req: UpdateApplicationRequest) =>
+      request<Application>(`/applications/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(req) }),
 
     listInterviewSessions: () => request<InterviewSession[]>('/interview/sessions'),
   }

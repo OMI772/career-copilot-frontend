@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { ApprovalRecord, ApprovalStatus, Message, StreamEvent } from '@/api/types'
+import type { ApprovalExecution, ApprovalRecord, ApprovalStatus, Message, StreamEvent } from '@/api/types'
 import { reduceEvent, type ChatMessage } from './reduceEvent'
 
 export type { ChatMessage } from './reduceEvent'
@@ -16,7 +16,7 @@ interface ChatState {
   addMessage: (sessionId: string, message: ChatMessage) => void
   applyEvent: (sessionId: string, messageId: string, ev: StreamEvent) => void
   patchMessage: (sessionId: string, messageId: string, patch: Partial<ChatMessage>) => void
-  setApproval: (sessionId: string, messageId: string, status: ApprovalStatus, preview?: ApprovalRecord['preview']) => void
+  setApproval: (sessionId: string, messageId: string, patch: { status?: ApprovalStatus; execution?: ApprovalExecution | null; preview?: ApprovalRecord['preview'] }) => void
   setStream: (sessionId: string, ctrl: AbortController | null) => void
   stop: (sessionId: string) => void
   setDraft: (text: string | null) => void
@@ -42,12 +42,22 @@ export const useChatStore = create<ChatState>()((set, get) => ({
   patchMessage: (sessionId, messageId, patch) =>
     set((s) => ({ messages: { ...s.messages, [sessionId]: update(s.messages[sessionId], messageId, (m) => ({ ...m, ...patch })) } })),
 
-  setApproval: (sessionId, messageId, status, preview) =>
+  setApproval: (sessionId, messageId, patch) =>
     set((s) => ({
       messages: {
         ...s.messages,
         [sessionId]: update(s.messages[sessionId], messageId, (m) =>
-          m.approval ? { ...m, approval: { ...m.approval, status, preview: preview ?? m.approval.preview } as ApprovalRecord } : m,
+          m.approval
+            ? ({
+                ...m,
+                approval: {
+                  ...m.approval,
+                  status: patch.status ?? m.approval.status,
+                  execution: patch.execution !== undefined ? patch.execution : m.approval.execution,
+                  preview: patch.preview ?? m.approval.preview,
+                } as ApprovalRecord,
+              } satisfies ChatMessage)
+            : m,
         ),
       },
     })),

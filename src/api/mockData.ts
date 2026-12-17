@@ -11,7 +11,7 @@ export function seedApplications(): Application[] {
     { id: 'app_2', company: 'Datadog', role: 'Software Engineer, UI Platform', platform: 'Lever', status: 'submitted', applied_at: daysAgo(6), updated_at: daysAgo(6), match_score: 78, job_url: 'https://example.com/jobs/datadog-ui' },
     { id: 'app_3', company: 'Canva', role: 'Frontend Engineer', platform: 'LinkedIn Easy Apply', status: 'rejected', applied_at: daysAgo(21), updated_at: daysAgo(9), match_score: 64, job_url: 'https://example.com/jobs/canva-fe' },
     { id: 'app_4', company: 'Atlassian', role: 'Senior Software Engineer', platform: 'Workday', status: 'offer', applied_at: daysAgo(34), updated_at: daysAgo(1), match_score: 91, job_url: 'https://example.com/jobs/atlassian-sse' },
-    { id: 'app_5', company: 'Shopify', role: 'Staff Developer, Checkout', platform: 'Greenhouse', status: 'draft', applied_at: null, updated_at: daysAgo(0, 5), match_score: 72, job_url: 'https://example.com/jobs/shopify-staff' },
+    { id: 'app_5', company: 'Shopify', role: 'Staff Developer, Checkout', platform: 'Greenhouse', status: 'ready_to_submit', applied_at: null, updated_at: daysAgo(0, 5), match_score: 72, job_url: 'https://example.com/jobs/shopify-staff' },
     { id: 'app_6', company: 'Notion', role: 'Product Engineer', platform: 'Ashby', status: 'submitted', applied_at: daysAgo(3), updated_at: daysAgo(3), match_score: 81, job_url: 'https://example.com/jobs/notion-pe' },
   ]
 }

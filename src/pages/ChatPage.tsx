@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { PanelLeft } from 'lucide-react'
 import { useCreateSession, useSession, useSessions } from '@/api/hooks'
-import type { UploadedFile } from '@/api/types'
+import type { SubAgentId, UploadedFile } from '@/api/types'
 import { Composer } from '@/components/chat/Composer'
 import { ChatSidebar } from '@/components/chat/ChatSidebar'
 import { MessageList } from '@/components/chat/MessageList'
@@ -74,7 +74,7 @@ export function ChatPage() {
 
   const title = sessions.data?.find((s) => s.id === sessionId)?.title ?? session.data?.title ?? 'New chat'
 
-  async function handleSend(text: string, attachments: UploadedFile[]) {
+  async function handleSend(text: string, attachments: UploadedFile[], agent?: SubAgentId) {
     let id = sessionId
     if (!id) {
       const created = await createSession.mutateAsync({})
@@ -82,13 +82,13 @@ export function ChatPage() {
       useChatStore.getState().hydrate(id, [])
       navigate(`/chat/${id}`)
     }
-    void send(id, text, attachments)
+    void send(id, text, attachments, agent)
   }
 
   function handleQuickAction(a: QuickAction) {
     setSidebarOpen(false)
     if (a.mode === 'draft') useChatStore.getState().setDraft(a.prompt)
-    else void handleSend(a.prompt, [])
+    else void handleSend(a.prompt, [], a.agent) // known target: skip the routing call
   }
 
   function handleNewChat() {

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowDown, ArrowUp, ArrowUpDown, ExternalLink } from 'lucide-react'
-import { useApplications } from '@/api/hooks'
+import { ArrowDown, ArrowUp, ArrowUpDown, CircleCheck, ExternalLink, LoaderCircle } from 'lucide-react'
+import { useApplications, useUpdateApplication } from '@/api/hooks'
 import type { Application, ApplicationStatus } from '@/api/types'
 import { ScoreMeter, StatTile } from '@/components/StatTile'
 import { Badge } from '@/components/ui/badge'
@@ -10,9 +10,10 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { cn, formatDate } from '@/lib/utils'
 
-const STATUS_META: Record<ApplicationStatus, { label: string; variant: 'secondary' | 'warning' | 'default' | 'success' | 'destructive' | 'outline' }> = {
+const STATUS_META: Record<ApplicationStatus, { label: string; variant: 'secondary' | 'warning' | 'default' | 'success' | 'destructive' | 'outline' | 'info' }> = {
   draft: { label: 'Draft', variant: 'outline' },
   pending_approval: { label: 'Needs approval', variant: 'warning' },
+  ready_to_submit: { label: 'Ready to submit', variant: 'info' },
   submitted: { label: 'Submitted', variant: 'secondary' },
   interviewing: { label: 'Interviewing', variant: 'default' },
   offer: { label: 'Offer', variant: 'success' },
@@ -47,6 +48,31 @@ function SortButton({ k, sort, onSort, children }: { k: SortKey; sort: SortState
   )
 }
 
+/** Assisted apply: you submit on the job site, then confirm here. */
+function MarkSubmitted({ app }: { app: Application }) {
+  const update = useUpdateApplication()
+  if (app.status !== 'ready_to_submit') return null
+  return (
+    <span className="inline-flex flex-col gap-1">
+      <Button
+        size="sm"
+        variant="outline"
+        className="h-7"
+        disabled={update.isPending}
+        onClick={() => update.mutate({ id: app.id, req: { status: 'submitted' } })}
+        aria-label={`Mark ${app.company} application as submitted`}
+      >
+        {update.isPending ? <LoaderCircle className="animate-spin" aria-hidden /> : <CircleCheck aria-hidden />} I've submitted
+      </Button>
+      {update.isError && (
+        <span role="alert" className="text-destructive text-xs">
+          {update.error.message}
+        </span>
+      )}
+    </span>
+  )
+}
+
 export function ApplicationsPage() {
   const { data, isPending, isError, error, refetch } = useApplications()
   const [sort, setSort] = useState<SortState>({ key: 'applied_at', dir: 'desc' })
@@ -65,6 +91,7 @@ export function ApplicationsPage() {
       active: all.filter((a) => ACTIVE.includes(a.status)).length,
       interviewing: all.filter((a) => a.status === 'interviewing' || a.status === 'offer').length,
       pending: all.filter((a) => a.status === 'pending_approval').length,
+      ready: all.filter((a) => a.status === 'ready_to_submit').length,
       avg,
     }
   }, [data])
@@ -75,6 +102,7 @@ export function ApplicationsPage() {
     { id: 'all', label: 'All' },
     { id: 'active', label: 'Active' },
     { id: 'pending_approval', label: 'Needs approval' },
+    { id: 'ready_to_submit', label: 'Ready to submit' },
     { id: 'draft', label: 'Drafts' },
     { id: 'rejected', label: 'Rejected' },
   ]
@@ -85,7 +113,7 @@ export function ApplicationsPage() {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">Applications</h1>
-            <p className="text-muted-foreground text-sm">Tracked by the Apply agent (stored in DynamoDB).</p>
+            <p className="text-muted-foreground text-sm">Tracked by the Apply agent. You submit each application yourself; mark it here when you have.</p>
           </div>
           <Button asChild variant="outline" size="sm">
             <Link to="/chat">Prepare a new application</Link>
@@ -104,6 +132,7 @@ export function ApplicationsPage() {
             <Button key={f.id} size="sm" variant={filter === f.id ? 'secondary' : 'ghost'} aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>
               {f.label}
               {f.id === 'pending_approval' && stats.pending > 0 && <span className="bg-warning/30 rounded-full px-1.5 text-xs">{stats.pending}</span>}
+              {f.id === 'ready_to_submit' && stats.ready > 0 && <span className="bg-primary/15 rounded-full px-1.5 text-xs">{stats.ready}</span>}
             </Button>
           ))}
         </div>
@@ -141,6 +170,7 @@ export function ApplicationsPage() {
                     {a.platform} · {a.applied_at ? `Applied ${formatDate(a.applied_at)}` : 'Not submitted'}
                   </p>
                   <ScoreMeter value={a.match_score} label={`Match score for ${a.company}`} />
+                  <MarkSubmitted app={a} />
                 </li>
               ))}
             </ul>
@@ -181,7 +211,10 @@ export function ApplicationsPage() {
                       </TableCell>
                       <TableCell className="max-w-64 truncate whitespace-normal">{a.role}</TableCell>
                       <TableCell>
-                        <Badge variant={STATUS_META[a.status].variant}>{STATUS_META[a.status].label}</Badge>
+                        <div className="flex flex-col items-start gap-1.5">
+                          <Badge variant={STATUS_META[a.status].variant}>{STATUS_META[a.status].label}</Badge>
+                          <MarkSubmitted app={a} />
+                        </div>
                       </TableCell>
                       <TableCell className={cn('tabular-nums', !a.applied_at && 'text-muted-foreground')}>
                         {a.applied_at ? formatDate(a.applied_at) : `Updated ${formatDate(a.updated_at)}`}

@@ -96,6 +96,11 @@ export interface SendMessageRequest {
   text: string
   /** Ids returned by POST /uploads. */
   attachment_ids?: string[]
+  /**
+   * Optional routing hint (e.g. from a quick action). When set, the orchestrator
+   * skips its routing call and hands the turn straight to this agent.
+   */
+  agent?: SubAgentId
 }
 
 // ---------------------------------------------------------------------------
@@ -106,6 +111,8 @@ export type ApprovalKind = 'apply' | 'linkedin_post'
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected'
 
 export interface ApplyPreview {
+  /** The tracked application this packet belongs to. */
+  application_id: string
   company: string
   role: string
   platform: string // e.g. "LinkedIn Easy Apply", "Greenhouse", "Lever"
@@ -136,16 +143,35 @@ export interface LinkedInPostPreview {
   guardrails: GuardrailResult[]
 }
 
+/**
+ * What happened after the decision. Kept apart from `status` because an approved
+ * action can still fail (e.g. an expired LinkedIn token).
+ * - not_applicable: nothing to execute (rejections; assisted apply, where you submit yourself)
+ */
+export type ExecutionStatus = 'pending' | 'succeeded' | 'failed' | 'not_applicable'
+
+export interface ApprovalExecution {
+  status: ExecutionStatus
+  /** External id on success, e.g. a LinkedIn post URN. */
+  external_ref?: string | null
+  /** Link to the result on success, e.g. the LinkedIn post. */
+  external_url?: string | null
+  /** User-facing reason on failure. */
+  error?: string | null
+}
+
 interface ApprovalBase {
   approval_id: string
   status: ApprovalStatus
+  /** Null while the approval is pending. */
+  execution?: ApprovalExecution | null
 }
 
 export type ApprovalRecord =
   | (ApprovalBase & { kind: 'apply'; preview: ApplyPreview })
   | (ApprovalBase & { kind: 'linkedin_post'; preview: LinkedInPostPreview })
 
-export type ApprovalRequest = Omit<ApprovalRecord, 'status'>
+export type ApprovalRequest = Omit<ApprovalRecord, 'status' | 'execution'>
 
 /** Fields the user may change before approving. */
 export interface ApplyEdits {
@@ -165,6 +191,7 @@ export interface ApprovalDecisionRequest {
 export interface ApprovalDecisionResponse {
   approval_id: string
   status: Exclude<ApprovalStatus, 'pending'>
+  execution: ApprovalExecution
   /** Follow-up assistant message (e.g. "Submitted to Acme via Greenhouse"). */
   message: Message
 }
@@ -230,7 +257,16 @@ export type StreamEventType = StreamEvent['type']
 // Tracking views
 // ---------------------------------------------------------------------------
 
-export type ApplicationStatus = 'draft' | 'pending_approval' | 'submitted' | 'interviewing' | 'offer' | 'rejected'
+/**
+ * Assisted apply: after you approve the packet the application is `ready_to_submit`;
+ * you submit it yourself on the job site, then mark it `submitted`.
+ */
+export type ApplicationStatus = 'draft' | 'pending_approval' | 'ready_to_submit' | 'submitted' | 'interviewing' | 'offer' | 'rejected'
+
+/** PATCH /applications/{id}. The backend validates the transition. */
+export interface UpdateApplicationRequest {
+  status: Extract<ApplicationStatus, 'submitted' | 'interviewing' | 'offer' | 'rejected' | 'draft'>
+}
 
 export interface Application {
   id: string
@@ -276,8 +312,11 @@ export interface ApiClient {
   getSession(id: string): Promise<SessionDetail>
   sendMessage(sessionId: string, req: SendMessageRequest, opts?: StreamOptions): AsyncIterable<StreamEvent>
   decideApproval(approvalId: string, req: ApprovalDecisionRequest): Promise<ApprovalDecisionResponse>
+  /** Re-run a failed execution of an approved action. */
+  retryApproval(approvalId: string): Promise<ApprovalDecisionResponse>
   uploadFile(file: File, kind: UploadKind, sessionId?: string): Promise<UploadedFile>
   listApplications(): Promise<Application[]>
+  updateApplication(id: string, req: UpdateApplicationRequest): Promise<Application>
   listInterviewSessions(): Promise<InterviewSession[]>
 }
 

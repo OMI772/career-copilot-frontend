@@ -1,14 +1,14 @@
 import { useId, useState } from 'react'
-import { CircleCheck, CircleX, ExternalLink, FileText, LoaderCircle, Pencil, ShieldAlert, TriangleAlert } from 'lucide-react'
-import { useDecideApproval } from '@/api/hooks'
-import type { ApplyEdits, ApplyPreview, ApprovalRecord, GuardrailResult, LinkedInPostEdits, LinkedInPostPreview } from '@/api/types'
+import { Check, CircleCheck, CircleX, Copy, ExternalLink, FileText, LoaderCircle, Pencil, RotateCw, ShieldAlert, TriangleAlert } from 'lucide-react'
+import { useApplications, useDecideApproval, useRetryApproval, useUpdateApplication } from '@/api/hooks'
+import type { ApplyEdits, ApplyPreview, ApprovalExecution, ApprovalRecord, GuardrailResult, LinkedInPostEdits, LinkedInPostPreview } from '@/api/types'
 import { AgentBadge } from '@/components/AgentBadge'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { Textarea } from '@/components/ui/textarea'
 import { useChatStore } from '@/store/chatStore'
-import { cn } from '@/lib/utils'
+import { cn, formatDate } from '@/lib/utils'
 
 const GUARDRAIL_LABEL: Record<GuardrailResult['check'], string> = {
   confidential_info: 'No confidential info',
@@ -155,8 +155,115 @@ function LinkedInBody({ preview, editing, edits, setEdits }: { preview: LinkedIn
   )
 }
 
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant="outline"
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text)
+          setCopied(true)
+          setTimeout(() => setCopied(false), 1500)
+        } catch {
+          /* clipboard unavailable: the text is visible to copy manually */
+        }
+      }}
+    >
+      {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
+      {copied ? 'Copied' : label}
+    </Button>
+  )
+}
+
+/** Assisted apply: after approval you submit on the job site, then confirm here. */
+function SubmitYourselfPanel({ preview }: { preview: ApplyPreview }) {
+  const apps = useApplications()
+  const update = useUpdateApplication()
+  const app = apps.data?.find((a) => a.id === preview.application_id)
+  const submitted = app && app.status !== 'ready_to_submit' && app.status !== 'draft' && app.status !== 'pending_approval'
+
+  if (submitted) {
+    return (
+      <p className="text-success flex items-center gap-2 text-sm font-medium" role="status">
+        <CircleCheck className="size-4" aria-hidden /> Marked as submitted{app.applied_at ? ` on ${formatDate(app.applied_at)}` : ''}. Tracking it on Applications.
+      </p>
+    )
+  }
+  return (
+    <div className="space-y-3">
+      <p className="text-sm">
+        <strong>Next: submit it yourself</strong> on {preview.platform}. Copy the pieces below, then confirm.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button asChild size="sm" variant="outline">
+          <a href={preview.job_url} target="_blank" rel="noopener noreferrer">
+            <ExternalLink aria-hidden /> Open job posting<span className="sr-only"> (opens in a new tab)</span>
+          </a>
+        </Button>
+        <CopyButton text={preview.cover_letter} label="Copy cover letter" />
+        <CopyButton text={preview.answers.map((a) => `${a.question}\n${a.answer}`).join('\n\n')} label="Copy answers" />
+        <Button
+          size="sm"
+          variant="success"
+          disabled={update.isPending || !app}
+          onClick={() => update.mutate({ id: preview.application_id, req: { status: 'submitted' } })}
+        >
+          {update.isPending ? <LoaderCircle className="animate-spin" aria-hidden /> : <CircleCheck aria-hidden />}
+          I've submitted
+        </Button>
+      </div>
+      {update.isError && (
+        <p role="alert" className="text-destructive text-xs">
+          {update.error.message}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function ExecutionPanel({ execution, onRetry, retrying, retryError }: { execution: ApprovalExecution; onRetry: () => void; retrying: boolean; retryError?: string }) {
+  if (execution.status === 'succeeded') {
+    return (
+      <p className="text-success flex flex-wrap items-center gap-2 text-sm font-medium" role="status">
+        <CircleCheck className="size-4" aria-hidden /> Posted.
+        {execution.external_url && (
+          <a href={execution.external_url} target="_blank" rel="noopener noreferrer" className="text-primary inline-flex items-center gap-1 font-normal underline-offset-2 hover:underline">
+            View on LinkedIn <ExternalLink className="size-3.5" aria-hidden />
+            <span className="sr-only">(opens in a new tab)</span>
+          </a>
+        )}
+      </p>
+    )
+  }
+  if (execution.status === 'pending') {
+    return (
+      <p className="text-muted-foreground flex items-center gap-2 text-sm" role="status">
+        <LoaderCircle className="size-4 animate-spin" aria-hidden /> Publishing…
+      </p>
+    )
+  }
+  if (execution.status === 'failed') {
+    return (
+      <div className="border-destructive/40 bg-destructive/10 flex flex-col gap-2 rounded-md border p-3 sm:flex-row sm:items-center" role="alert">
+        <p className="text-sm sm:mr-auto">
+          <strong>Approved, but publishing failed.</strong> {execution.error}
+        </p>
+        <Button size="sm" variant="outline" onClick={onRetry} disabled={retrying}>
+          {retrying ? <LoaderCircle className="animate-spin" aria-hidden /> : <RotateCw aria-hidden />} Retry
+        </Button>
+        {retryError && <p className="text-destructive text-xs">{retryError}</p>}
+      </div>
+    )
+  }
+  return null
+}
+
 export function ApprovalCard({ sessionId, messageId, approval }: { sessionId: string; messageId: string; approval: ApprovalRecord }) {
   const decide = useDecideApproval()
+  const retry = useRetryApproval()
   const [editing, setEditing] = useState(false)
   const [edits, setEdits] = useState<ApplyEdits | LinkedInPostEdits>({})
   const headingId = useId()
@@ -171,9 +278,16 @@ export function ApprovalCard({ sessionId, messageId, approval }: { sessionId: st
     const res = await decide.mutateAsync({ approvalId: approval.approval_id, req: { decision, edits: decision === 'approve' && hasEdits ? edits : undefined } })
     const store = useChatStore.getState()
     const preview = decision === 'approve' && hasEdits ? ({ ...approval.preview, ...edits } as ApprovalRecord['preview']) : undefined
-    store.setApproval(sessionId, messageId, res.status, preview)
+    store.setApproval(sessionId, messageId, { status: res.status, execution: res.execution, preview })
     store.addMessage(sessionId, { ...res.message, status: 'done' })
     setEditing(false)
+  }
+
+  async function retryExecution() {
+    const res = await retry.mutateAsync(approval.approval_id)
+    const store = useChatStore.getState()
+    store.setApproval(sessionId, messageId, { execution: res.execution })
+    store.addMessage(sessionId, { ...res.message, status: 'done' })
   }
 
   return (
@@ -200,12 +314,24 @@ export function ApprovalCard({ sessionId, messageId, approval }: { sessionId: st
         )}
       </div>
 
+      {approval.status === 'approved' && (
+        <div className="border-t px-4 py-3">
+          {approval.kind === 'apply' ? (
+            <SubmitYourselfPanel preview={approval.preview} />
+          ) : approval.execution ? (
+            <ExecutionPanel execution={approval.execution} onRetry={() => void retryExecution().catch(() => {})} retrying={retry.isPending} retryError={retry.error?.message} />
+          ) : null}
+        </div>
+      )}
+
       {pending && (
         <footer className="bg-muted/30 flex flex-col gap-2 border-t px-4 py-3 sm:flex-row sm:items-center">
           <p className="text-muted-foreground text-xs sm:mr-auto">
             {approveBlocked
               ? 'A guardrail check failed. Edit the post (it will be re-checked) or reject it.'
-              : `Nothing is ${approval.kind === 'apply' ? 'submitted' : 'posted'} until you approve.`}
+              : approval.kind === 'apply'
+                ? `Approving finalises the packet. You submit it yourself on ${approval.preview.platform}.`
+                : 'Nothing is posted until you approve.'}
           </p>
           {decide.isError && (
             <p role="alert" className="text-destructive text-xs">
@@ -213,7 +339,7 @@ export function ApprovalCard({ sessionId, messageId, approval }: { sessionId: st
             </p>
           )}
           <div className="flex gap-2">
-            <Button variant="outline" size="sm" className="flex-1 sm:flex-none" onClick={() => submit('reject')} disabled={decide.isPending}>
+            <Button variant="outline" size="sm" className="flex-1 sm:flex-none" onClick={() => void submit('reject').catch(() => {})} disabled={decide.isPending}>
               <CircleX aria-hidden /> Reject
             </Button>
             <Button
@@ -229,7 +355,7 @@ export function ApprovalCard({ sessionId, messageId, approval }: { sessionId: st
             >
               <Pencil aria-hidden /> {editing ? 'Discard edits' : 'Edit'}
             </Button>
-            <Button variant="success" size="sm" className="flex-1 sm:flex-none" onClick={() => submit('approve')} disabled={decide.isPending || approveBlocked}>
+            <Button variant="success" size="sm" className="flex-1 sm:flex-none" onClick={() => void submit('approve').catch(() => {})} disabled={decide.isPending || approveBlocked}>
               {decide.isPending ? <LoaderCircle className="animate-spin" aria-hidden /> : <CircleCheck aria-hidden />}
               {hasEdits ? 'Approve with edits' : 'Approve'}
             </Button>

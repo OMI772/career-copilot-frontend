@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils'
 
 const BUILD_STEPS = [
   { id: 'resume', title: 'Resume agent', detail: 'Single agent + S3 tools. Proves the reword-only prompt and the event stream.' },
-  { id: 'interview', title: 'Interview prep agent', detail: 'Adds DynamoDB writes (scores, weak spots) and multi-turn state.' },
+  { id: 'interview', title: 'Interview prep agent', detail: 'Adds Postgres writes (scores, weak spots) and multi-turn state.' },
   { id: 'orchestrator', title: 'Orchestrator', detail: 'Root agent routing to the two working sub-agents; agent_routed events.' },
   { id: 'apply-linkedin', title: 'Apply + LinkedIn agents', detail: 'Human-in-the-loop: approval_required and POST /approvals; guardrails.' },
   { id: 'deploy', title: 'Deploy', detail: 'FastAPI on ECS Fargate, front end on S3 + CloudFront, secrets and alarms.' },

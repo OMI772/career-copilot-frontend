@@ -79,7 +79,7 @@ export const AwsGroupNode = memo(function AwsGroupNode({ data }: NodeProps<ArchF
         aria-label="AWS account: show details"
       >
         <span className="rounded bg-orange-500 px-1 text-[10px] font-bold text-white">AWS</span>
-        ECS Fargate · S3 · DynamoDB · Secrets Manager · CloudWatch · IAM
+        ECS Fargate · S3 · Cognito · Secrets Manager · CloudWatch · IAM
       </button>
     </div>
   )

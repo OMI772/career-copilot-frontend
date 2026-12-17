@@ -2,7 +2,7 @@ import { useCallback } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useApi } from '@/api/ApiProvider'
 import { queryKeys } from '@/api/hooks'
-import type { UploadedFile } from '@/api/types'
+import type { SubAgentId, UploadedFile } from '@/api/types'
 import { useChatStore } from '@/store/chatStore'
 
 let localId = 0
@@ -14,7 +14,7 @@ export function useSendMessage() {
   const qc = useQueryClient()
 
   return useCallback(
-    async (sessionId: string, text: string, attachments: UploadedFile[] = []) => {
+    async (sessionId: string, text: string, attachments: UploadedFile[] = [], agent?: SubAgentId) => {
       const store = useChatStore.getState()
       if (store.streams[sessionId]) return // one turn at a time per session
 
@@ -27,7 +27,7 @@ export function useSendMessage() {
       store.setStream(sessionId, ctrl)
       let first = true
       try {
-        for await (const ev of api.sendMessage(sessionId, { text, attachment_ids: attachments.map((a) => a.id) }, { signal: ctrl.signal })) {
+        for await (const ev of api.sendMessage(sessionId, { text, attachment_ids: attachments.map((a) => a.id), ...(agent ? { agent } : {}) }, { signal: ctrl.signal })) {
           useChatStore.getState().applyEvent(sessionId, assistantId, ev)
           if (first) {
             first = false

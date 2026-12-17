@@ -62,6 +62,8 @@ To add auth later, pass `getToken` to `createHttpClient` in `src/api/index.ts`; 
 | `/applications` | Tracked applications: filter, sort, match score |
 | `/interview` | Interview sessions: scores per topic and weak spots |
 
+Approval behaviour follows the agreed design ([`docs/BACKEND_ARCHITECTURE.md`](docs/BACKEND_ARCHITECTURE.md)). Approving a LinkedIn post publishes it, and a failed publish shows **Retry**. Approving an application finalises the packet; you submit it yourself on the job site and click **I've submitted** (*assisted apply*).
+
 Things to try with the mock: *"Tailor my resume for this JD"* (or attach a PDF), *"Start a mock interview"* and then answer it, *"Apply to the Acme platform role"*, *"Draft a LinkedIn post"*, *"Show my applications"*. The mock routes by keyword; the real orchestrator will use the model.
 
 Mock state lives in memory and resets on reload.
@@ -78,6 +80,7 @@ Mock state lives in memory and resets on reload.
 ```
 .
 ├── API_CONTRACT.md          # backend contract (endpoints, schemas, SSE, ADK mapping)
+├── docs/BACKEND_ARCHITECTURE.md  # agreed backend design: agents, flows, Postgres schema
 ├── components.json          # shadcn/ui config
 ├── public/mock/             # sample learning PDF used by the mock LinkedIn agent
 └── src/

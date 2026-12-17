@@ -56,10 +56,44 @@ describe('mock client streaming', () => {
 
     const res = await api.decideApproval(approval.approval_id, { decision: 'approve', edits: { cover_letter: 'Edited' } })
     expect(res.status).toBe('approved')
+    // Assisted apply: approval finalises the packet; nothing is executed for you.
+    expect(res.execution.status).toBe('not_applicable')
     apps = await api.listApplications()
-    expect(apps.find((a) => a.company === 'Acme')?.status).toBe('submitted')
+    const acme = apps.find((a) => a.company === 'Acme')!
+    expect(acme.status).toBe('ready_to_submit')
+    expect(acme.applied_at).toBeNull()
+
+    const updated = await api.updateApplication(acme.id, { status: 'submitted' })
+    expect(updated).toMatchObject({ status: 'submitted' })
+    expect(updated.applied_at).not.toBeNull()
+    await expect(api.updateApplication(acme.id, { status: 'offer' })).rejects.toMatchObject({ status: 409 })
 
     await expect(api.decideApproval(approval.approval_id, { decision: 'reject' })).rejects.toMatchObject({ status: 409 })
+  })
+
+  it('skips keyword routing when an agent hint is given', async () => {
+    const api = createMockClient({ speed: 0 })
+    const session = await api.createSession()
+    // The text alone would route to the LinkedIn agent; the hint wins.
+    const events = await run(api.sendMessage(session.id, { text: 'post', agent: 'interview' }))
+    expect(events[0]).toMatchObject({ type: 'agent_routed', agent: 'interview' })
+  })
+
+  it('reports a failed LinkedIn publish separately from the decision, and retries it', async () => {
+    const api = createMockClient({ speed: 0, linkedinPublishFails: true })
+    const session = await api.createSession()
+    const events = await run(api.sendMessage(session.id, { text: 'Draft a LinkedIn post' }))
+    const approval = events.find((e) => e.type === 'approval_required')
+    if (approval?.type !== 'approval_required') throw new Error('no approval')
+
+    const res = await api.decideApproval(approval.approval_id, { decision: 'approve' })
+    expect(res.status).toBe('approved')
+    expect(res.execution).toMatchObject({ status: 'failed' })
+
+    const retried = await api.retryApproval(approval.approval_id)
+    expect(retried.execution).toMatchObject({ status: 'succeeded' })
+    expect(retried.execution.external_url).toContain('linkedin.com')
+    await expect(api.retryApproval(approval.approval_id)).rejects.toMatchObject({ status: 409 })
   })
 
   it('stops streaming when aborted', async () => {

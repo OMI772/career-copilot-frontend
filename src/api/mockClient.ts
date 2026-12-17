@@ -6,6 +6,7 @@ import {
   type ApplyPreview,
   type ApprovalDecisionRequest,
   type ApprovalDecisionResponse,
+  type ApprovalExecution,
   type ApprovalRecord,
   type Application,
   type LinkedInPostEdits,
@@ -18,6 +19,7 @@ import {
   type StreamOptions,
   type SubAgentId,
   type ToolCall,
+  type UpdateApplicationRequest,
   type UploadKind,
   type UploadedFile,
 } from './types'
@@ -25,6 +27,8 @@ import {
 export interface MockClientOptions {
   /** Multiplies every simulated delay. 0 = instant (tests). Default 1. */
   speed?: number
+  /** Simulate a failed LinkedIn publish (e.g. expired token) so the retry path can be exercised. */
+  linkedinPublishFails?: boolean
 }
 
 let counter = 0
@@ -58,6 +62,13 @@ export function chunkText(text: string): string[] {
 // ---------------------------------------------------------------------------
 
 type Scenario = 'resume' | 'interview_start' | 'interview_answer' | 'linkedin' | 'apply' | 'list_applications' | 'help'
+
+/** Maps an explicit agent hint (quick actions) to a scenario, skipping keyword routing. */
+export function scenarioForHint(agent: SubAgentId, text: string): Scenario {
+  if (agent === 'apply') return /(show|list|track|status of).*(application)|my applications/i.test(text) ? 'list_applications' : 'apply'
+  if (agent === 'interview') return 'interview_start'
+  return agent
+}
 
 export function detectScenario(text: string, hasAttachments: boolean, lastAgent?: SubAgentId | null): Scenario {
   const t = text.toLowerCase()
@@ -154,7 +165,7 @@ You own a product page that reads prices from an API. Prices change a few times 
       return {
         tools: [
           { name: 'score_answer', args: { question_id: 'q1', rubric: 'system_design_senior' }, result: 'Score 6/10' },
-          { name: 'save_interview_score', args: { topic: 'System design', score: 6 }, result: 'Saved to DynamoDB' },
+          { name: 'save_interview_score', args: { topic: 'System design', score: 6 }, result: 'Saved' },
           { name: 'generate_question', args: { topic: 'Behavioral', focus: 'quantifying impact' }, result: 'Question ready' },
         ],
         text: `**Score: 6 / 10**
@@ -177,9 +188,10 @@ Tell me about a project where you improved performance. What did you measure, an
     case 'linkedin':
       return {
         tools: [
-          { name: 'summarize_learnings', args: { source: 'chat + notes', window_days: 7 }, result: '4 key learnings' },
+          { name: 'get_learnings', args: { source: 'chat + notes', window_days: 7 }, result: '4 key learnings' },
           { name: 'generate_learning_pdf', args: { title: 'Cache invalidation on the front end', pages: 3 }, result: 'PDF saved to S3 (3 pages)' },
           { name: 'run_guardrails', args: { checks: ['confidential_info', 'unbacked_claims', 'tone'] }, result: '2 passed, 1 warning', ms: 900 },
+          { name: 'request_approval', args: { kind: 'linkedin_post' }, result: 'Waiting for you' },
         ],
         text: `I drafted a post and a 3-page learning PDF from this week's notes. The guardrail check found **one warning**: please review it before approving.
 
@@ -216,15 +228,16 @@ What's your go-to caching pattern?`,
           { name: 'fetch_job_posting', args: { url: 'https://example.com/jobs/acme-platform' }, result: 'Acme · Senior Frontend Engineer, Platform' },
           { name: 'read_resume_from_s3', args: { key: 'resumes/me/tailored-acme-platform.pdf' }, result: 'Tailored resume found' },
           { name: 'compute_match_score', args: { resume: 'tailored-acme-platform.pdf' }, result: '82 / 100' },
-          { name: 'prepare_application', args: { platform: 'Greenhouse', fields: 7 }, result: '7 of 7 fields filled' },
-          { name: 'save_application', args: { company: 'Acme', status: 'pending_approval' }, result: 'Saved to DynamoDB' },
+          { name: 'draft_application', args: { platform: 'Greenhouse', fields: 7 }, result: '7 of 7 fields drafted' },
+          { name: 'request_approval', args: { kind: 'apply' }, result: 'Waiting for you' },
         ],
         text: `Your application to **Acme** is ready, using the tailored resume. Match score: **82**.
 
-I filled in 7 of 7 fields. Check the cover letter and screening answers below. **Nothing gets submitted until you approve.**`,
+I drafted all 7 fields. Check the cover letter and screening answers below. Once you approve, you submit it yourself on Greenhouse; I'll keep the tracking up to date.`,
         approval: {
           kind: 'apply',
           preview: {
+            application_id: '', // assigned when the application row is created
             company: 'Acme',
             role: 'Senior Frontend Engineer, Platform',
             platform: 'Greenhouse',
@@ -250,7 +263,7 @@ Best regards`,
 
     case 'list_applications': {
       const rows = ctx.applications
-        .map((a) => `| ${a.company} | ${a.role} | ${a.status.replace('_', ' ')} | ${a.match_score} |`)
+        .map((a) => `| ${a.company} | ${a.role} | ${a.status.replaceAll('_', ' ')} | ${a.match_score} |`)
         .join('\n')
       const active = ctx.applications.filter((a) => ['submitted', 'interviewing', 'offer'].includes(a.status)).length
       return {
@@ -285,13 +298,20 @@ Try *"Tailor my resume for this JD"* or *"Start a mock interview"*.`,
 // Client
 // ---------------------------------------------------------------------------
 
-export function createMockClient({ speed = 1 }: MockClientOptions = {}): ApiClient {
+export function createMockClient({ speed = 1, linkedinPublishFails = false }: MockClientOptions = {}): ApiClient {
   const sessions = new Map<string, SessionDetail>(seedSessions().map((s) => [s.id, s]))
   const applications: Application[] = seedApplications()
   const interviewSessions = seedInterviewSessions()
   const uploads = new Map<string, UploadedFile>()
   /** approval_id -> where the approval lives */
   const approvals = new Map<string, { sessionId: string; messageId: string; applicationId?: string }>()
+
+  let linkedinFailures = linkedinPublishFails
+  const publishLinkedIn = (): ApprovalExecution => {
+    if (linkedinFailures) return { status: 'failed', error: 'Your LinkedIn connection has expired. Reconnect LinkedIn, then retry.' }
+    const urn = `urn:li:share:${Date.now()}`
+    return { status: 'succeeded', external_ref: urn, external_url: `https://www.linkedin.com/feed/update/${urn}/` }
+  }
 
   const wait = (ms: number, signal?: AbortSignal) => sleep(ms * speed, signal)
   const latency = () => wait(150 + Math.random() * 150)
@@ -338,7 +358,8 @@ export function createMockClient({ speed = 1 }: MockClientOptions = {}): ApiClie
       const invocation_id = uid('inv')
       const base = (author: AgentId) => ({ id: uid('evt'), invocation_id, author, timestamp: iso() })
 
-      const scenario = detectScenario(req.text, files.length > 0, session.last_agent)
+      const scenario = req.agent ? scenarioForHint(req.agent, req.text) : detectScenario(req.text, files.length > 0, session.last_agent)
+      const reason = req.agent ? 'Requested directly (quick action); routing step skipped.' : ROUTE_REASON[scenario]
       const agent = SCENARIO_AGENT[scenario]
       const script = buildScript(scenario, { text: req.text, files, applications })
 
@@ -348,7 +369,7 @@ export function createMockClient({ speed = 1 }: MockClientOptions = {}): ApiClie
         agent,
         content: '',
         created_at: iso(),
-        routing: agent ? { agent, reason: ROUTE_REASON[scenario] } : null,
+        routing: agent ? { agent, reason } : null,
         tool_calls: [],
         approval: null,
       }
@@ -357,7 +378,7 @@ export function createMockClient({ speed = 1 }: MockClientOptions = {}): ApiClie
       try {
         await wait(400, signal)
         if (agent) {
-          yield { ...base('orchestrator'), type: 'agent_routed', agent, reason: ROUTE_REASON[scenario] }
+          yield { ...base('orchestrator'), type: 'agent_routed', agent, reason }
           await wait(300, signal)
         }
 
@@ -385,6 +406,7 @@ export function createMockClient({ speed = 1 }: MockClientOptions = {}): ApiClie
           if (record.kind === 'apply') {
             const p = record.preview
             applicationId = uid('app')
+            p.application_id = applicationId
             applications.unshift({ id: applicationId, company: p.company, role: p.role, platform: p.platform, status: 'pending_approval', applied_at: null, updated_at: iso(), match_score: p.match_score, job_url: p.job_url })
           }
           approvals.set(approval_id, { sessionId, messageId: assistant.id, applicationId })
@@ -421,27 +443,39 @@ export function createMockClient({ speed = 1 }: MockClientOptions = {}): ApiClie
       }
 
       let content: string
+      let execution: ApprovalExecution = { status: 'not_applicable' }
       const tool_calls: ToolCall[] = []
       if (record.kind === 'apply') {
+        // Assisted apply: approval finalises the packet; you submit it yourself.
         const app = applications.find((a) => a.id === ref.applicationId)
         if (app) {
-          app.status = approved ? 'submitted' : 'draft'
-          app.applied_at = approved ? iso() : null
+          app.status = approved ? 'ready_to_submit' : 'draft'
           app.updated_at = iso()
         }
         if (approved) {
-          tool_calls.push({ id: uid('tc'), name: 'submit_application', args: { platform: record.preview.platform }, status: 'success', result: 'Confirmation #GH-48213', author: 'apply' })
-          tool_calls.push({ id: uid('tc'), name: 'save_application', args: { status: 'submitted' }, status: 'success', result: 'Updated in DynamoDB', author: 'apply' })
-          content = `Submitted your application to **${record.preview.company}** via ${record.preview.platform}${req.edits ? ' with your edits' : ''}. Confirmation: \`GH-48213\`.\n\nIt's now on your [Applications](/applications) list. I'll flag any reply.`
+          tool_calls.push({ id: uid('tc'), name: 'save_application', args: { status: 'ready_to_submit' }, status: 'success', result: 'Saved', author: 'apply' })
+          content = `Your **${record.preview.company}** packet is final${req.edits ? ' (with your edits)' : ''}. Open the job posting, paste in the cover letter and answers, and submit it on ${record.preview.platform}. Then click **I've submitted** so I can track it.`
         } else {
-          content = `Okay, I did **not** submit the ${record.preview.company} application. It's saved as a draft in case you change your mind.`
+          content = `Okay, the ${record.preview.company} application is saved as a draft. Nothing was finalised.`
         }
       } else if (approved) {
-        tool_calls.push({ id: uid('tc'), name: 'publish_linkedin_post', args: { attach_pdf: true }, status: 'success', result: 'Post published', author: 'linkedin' })
-        content = `Posted to LinkedIn${req.edits ? ' with your edits' : ''}, with **${record.preview.pdf_title}** attached as a document.`
+        execution = publishLinkedIn()
+        tool_calls.push({
+          id: uid('tc'),
+          name: 'publish_linkedin_post',
+          args: { media: 'pdf' },
+          status: execution.status === 'succeeded' ? 'success' : 'error',
+          result: execution.status === 'succeeded' ? 'Post published' : execution.error ?? 'Failed',
+          author: 'linkedin',
+        })
+        content =
+          execution.status === 'succeeded'
+            ? `Posted to LinkedIn${req.edits ? ' with your edits' : ''}, with **${record.preview.pdf_title}** attached.`
+            : `You approved the post, but publishing failed: ${execution.error} Nothing is live yet. Use **Retry** once that's fixed.`
       } else {
         content = 'Discarded the draft. Nothing was posted.'
       }
+      record.execution = execution
 
       const followUp: Message = {
         id: uid('msg'),
@@ -453,7 +487,31 @@ export function createMockClient({ speed = 1 }: MockClientOptions = {}): ApiClie
       }
       session.messages.push(followUp)
       session.updated_at = iso()
-      return { approval_id: approvalId, status: record.status, message: clone(followUp) }
+      return { approval_id: approvalId, status: record.status, execution: clone(execution), message: clone(followUp) }
+    },
+
+    async retryApproval(approvalId: string): Promise<ApprovalDecisionResponse> {
+      await wait(700)
+      const ref = approvals.get(approvalId)
+      if (!ref) throw new ApiError(`Approval ${approvalId} not found`, 404)
+      const session = getSessionOrThrow(ref.sessionId)
+      const record = session.messages.find((m) => m.id === ref.messageId)?.approval
+      if (!record) throw new ApiError('Approval record missing', 404)
+      if (record.status !== 'approved' || record.execution?.status !== 'failed') throw new ApiError('Only a failed, approved action can be retried', 409)
+
+      linkedinFailures = false // pretend the user reconnected LinkedIn
+      const execution = publishLinkedIn()
+      record.execution = execution
+      const followUp: Message = {
+        id: uid('msg'),
+        role: 'assistant',
+        agent: 'linkedin',
+        content: execution.status === 'succeeded' ? 'Retried and posted to LinkedIn.' : `Still failing: ${execution.error}`,
+        created_at: iso(),
+        tool_calls: [{ id: uid('tc'), name: 'publish_linkedin_post', args: { retry: true }, status: execution.status === 'succeeded' ? 'success' : 'error', result: execution.status, author: 'linkedin' }],
+      }
+      session.messages.push(followUp)
+      return { approval_id: approvalId, status: 'approved', execution: clone(execution), message: clone(followUp) }
     },
 
     async uploadFile(file: File, kind: UploadKind) {
@@ -476,6 +534,23 @@ export function createMockClient({ speed = 1 }: MockClientOptions = {}): ApiClie
     async listApplications() {
       await latency()
       return clone(applications)
+    },
+
+    async updateApplication(id: string, req: UpdateApplicationRequest) {
+      await latency()
+      const app = applications.find((a) => a.id === id)
+      if (!app) throw new ApiError(`Application ${id} not found`, 404)
+      const allowed: Record<string, string[]> = {
+        ready_to_submit: ['submitted', 'draft'],
+        draft: ['submitted'],
+        submitted: ['interviewing', 'rejected'],
+        interviewing: ['offer', 'rejected'],
+      }
+      if (!allowed[app.status]?.includes(req.status)) throw new ApiError(`Can't change status from ${app.status} to ${req.status}`, 409)
+      app.status = req.status
+      if (req.status === 'submitted') app.applied_at = iso()
+      app.updated_at = iso()
+      return clone(app)
     },
 
     async listInterviewSessions() {
